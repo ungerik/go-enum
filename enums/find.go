@@ -301,9 +301,16 @@ func typeCheck(fset *token.FileSet, files []*ast.File) *types.Info {
 
 // enumTypeSpec is a type declaration marked with //#enum
 type enumTypeSpec struct {
-	decl       *ast.GenDecl
-	spec       *ast.TypeSpec
+	decl  *ast.GenDecl
+	spec  *ast.TypeSpec
+	flags enumFlags
+}
+
+// enumFlags are the flags of a //#enum marker comment
+type enumFlags struct {
 	jsonSchema bool
+	names      string // style of names=style
+	text       bool
 }
 
 // findEnumTypeSpecs returns the type declarations of the file
@@ -329,13 +336,17 @@ func findEnumTypeSpecs(fset *token.FileSet, file *ast.File) ([]enumTypeSpec, err
 					if commentMarker(c) == "" {
 						continue
 					}
-					jsonSchema, ok := parseEnumMarker(c.Text)
+					flags, ok, flagErr := parseEnumMarker(c.Text)
+					pos := fset.Position(c.Pos())
 					if !ok || group != typeSpec.Comment || isEnum {
-						pos := fset.Position(c.Pos())
-						return nil, fmt.Errorf("invalid marker comment %q for type %s in %s:%d, only //#enum or //#enum,jsonschema at the end of the type line is supported",
+						return nil, fmt.Errorf("invalid marker comment %q for type %s in %s:%d, only //#enum with optional flags like //#enum,jsonschema at the end of the type line is supported",
 							c.Text, typeSpec.Name.Name, pos.Filename, pos.Line)
 					}
-					specs = append(specs, enumTypeSpec{decl: genDecl, spec: typeSpec, jsonSchema: jsonSchema})
+					if flagErr != "" {
+						return nil, fmt.Errorf("invalid marker comment %q for type %s in %s:%d: %s",
+							c.Text, typeSpec.Name.Name, pos.Filename, pos.Line, flagErr)
+					}
+					specs = append(specs, enumTypeSpec{decl: genDecl, spec: typeSpec, flags: flags})
 					isEnum = true
 				}
 			}
@@ -344,27 +355,53 @@ func findEnumTypeSpecs(fset *token.FileSet, file *ast.File) ([]enumTypeSpec, err
 	return specs, nil
 }
 
-// parseEnumMarker parses a //#enum comment with optional comma
-// separated flags. The only flag is jsonschema, others are ignored.
-func parseEnumMarker(text string) (jsonSchema, ok bool) {
-	flags, ok := strings.CutPrefix(text, "//#enum")
+// parseEnumMarker parses a //#enum comment with optional comma separated
+// flags: jsonschema, names=style with a style of nameStyles, and text,
+// which needs names. Unknown flags are ignored. A //#enum comment with
+// an invalid names or text flag returns ok and a description of the error.
+func parseEnumMarker(text string) (flags enumFlags, ok bool, flagErr string) {
+	list, ok := strings.CutPrefix(text, "//#enum")
 	if !ok {
-		return false, false
+		return flags, false, ""
 	}
-	flags = strings.TrimSpace(flags)
-	if flags == "" {
-		return false, true
+	list = strings.TrimSpace(list)
+	if list == "" {
+		return flags, true, ""
 	}
-	flags, ok = strings.CutPrefix(flags, ",")
+	list, ok = strings.CutPrefix(list, ",")
 	if !ok {
-		return false, false
+		return flags, false, ""
 	}
-	for flag := range strings.SplitSeq(flags, ",") {
-		if strings.TrimSpace(flag) == "jsonschema" {
-			jsonSchema = true
+	styles := "names=" + strings.Join(nameStyles, ", names=")
+	for flag := range strings.SplitSeq(list, ",") {
+		flag = strings.TrimSpace(flag)
+		name, value, hasValue := strings.Cut(flag, "=")
+		switch strings.TrimSpace(name) {
+		case "jsonschema":
+			// Like before the other flags, jsonschema=x is an unknown flag
+			flags.jsonSchema = flags.jsonSchema || !hasValue
+		case "names":
+			value = strings.TrimSpace(value)
+			switch {
+			case !hasValue:
+				return flags, true, "the names flag needs a style: " + styles
+			case !isNameStyle(value):
+				return flags, true, fmt.Sprintf("unknown style %q of the names flag, use one of %s", value, styles)
+			case flags.names != "":
+				return flags, true, "the names flag is used more than once"
+			}
+			flags.names = value
+		case "text":
+			if hasValue {
+				return flags, true, "the text flag has no value"
+			}
+			flags.text = true
 		}
 	}
-	return jsonSchema, true
+	if flags.text && flags.names == "" {
+		return flags, true, "the text flag marshals the values as their names, so it needs a names flag: " + styles
+	}
+	return flags, true, ""
 }
 
 // newEnum returns the enum declared by typeSpec in file with its values
@@ -396,12 +433,21 @@ func newEnum(fset *token.FileSet, info *types.Info, pkgFiles, methodFiles []*ast
 		Type:            typeName,
 		Underlying:      types.ExprString(typeSpec.spec.Type),
 		underlyingNames: typeIdents(typeSpec.spec.Type),
-		JSONSchema:      typeSpec.jsonSchema,
+		JSONSchema:      typeSpec.flags.jsonSchema,
+		Names:           typeSpec.flags.names,
+		Text:            typeSpec.flags.text,
 		CustomMethods:   make(map[string]bool),
 		basic:           basic,
 		insertAfter:     typeSpec.decl,
 	}
+	if enum.Names != "" && !enum.IsIntType() {
+		return nil, fmt.Errorf("enum type %s in %s:%d needs an integer type as underlying type for the names flag, not %s",
+			typeName, typePos.Filename, typePos.Line, enum.Underlying)
+	}
 	if err := enum.findValues(fset, info, pkgFiles, enumSpecs, file, obj.Type()); err != nil {
+		return nil, err
+	}
+	if err := enum.setNames(); err != nil {
 		return nil, err
 	}
 	if err := enum.findMethods(fset, methodFiles, constraints, file); err != nil {
@@ -711,8 +757,8 @@ func (e *Enum) findMethods(fset *token.FileSet, methodFiles []*ast.File, constra
 			}
 			generatedDoc := f == file && hasGeneratedDoc(fset, fn)
 			// A method that is never generated for the underlying type,
-			// like String of an integer enum, is hand-written
-			generated := generatedDoc && e.canGenerate(fn.Name.Name)
+			// like String of an integer enum without names, is hand-written
+			generated := generatedDoc && e.canGenerate(fset, fn)
 			if names := fn.Recv.List[0].Names; len(names) > 0 && names[0].Name != "_" {
 				i := 2
 				if f == file {

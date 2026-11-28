@@ -2724,3 +2724,62 @@ const methodSize = unsafe.Sizeof(MethodGet)
 		})
 	}
 }
+
+func TestFind_Names(t *testing.T) {
+	fset, files, astFile := parseSource(t, `package example
+
+type Priority int //#enum,names=snake,text
+
+const (
+	PriorityNull      Priority = 0 //#null
+	PriorityHTTPError Priority = 1
+	PriorityHigh      Priority = 2
+)
+`)
+	enums, err := findInFile(fset, files, astFile)
+	require.NoError(t, err)
+	e := enums["Priority"]
+	require.NotNil(t, e)
+	assert.Equal(t, "snake", e.Names)
+	assert.True(t, e.Text)
+	var names []string
+	for _, v := range e.Values {
+		names = append(names, v.EnumName)
+	}
+	// The null value has the empty name
+	assert.Equal(t, []string{"", "http_error", "high"}, names)
+	assert.Equal(t, "string", e.JSONType(), "marshaled as names")
+
+	for name, c := range map[string]struct{ source, wantErr string }{
+		"string enum": {`type Status string //#enum,names=snake
+
+const StatusActive Status = "active"
+`, "needs an integer type as underlying type for the names flag, not string"},
+		"duplicate name": {`type Priority int //#enum,names=lower
+
+const (
+	PriorityHTTPError Priority = 1
+	PriorityHttpError Priority = 2
+)
+`, `duplicate name "httperror" of enum type example.Priority in test.go:7 (used by both PriorityHTTPError in test.go:6 and PriorityHttpError)`},
+		"invalid style": {`type Priority int //#enum,names=camel
+
+const PriorityHigh Priority = 1
+`, `invalid marker comment "//#enum,names=camel" for type Priority in test.go:3: unknown style "camel"`},
+		"empty name": {`type Priority int //#enum,names=snake
+
+const __ Priority = 1
+`, "enum const __ of type example.Priority in test.go:5 has an empty name in the snake style"},
+		"text without names": {`type Priority int //#enum,text
+
+const PriorityHigh Priority = 1
+`, "needs a names flag"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fset, files, astFile := parseSource(t, "package example\n\n"+c.source)
+			_, err := findInFile(fset, files, astFile)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), c.wantErr)
+		})
+	}
+}

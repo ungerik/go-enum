@@ -51,6 +51,10 @@ enum type. The generated methods are written to the file of the enum type.
 
 	//#enum             at the end of a type line marks an enum type
 	//#enum,jsonschema  also generates a JSONSchema method
+	//#enum,names=snake gives the values of an integer enum names
+	                    in the style snake, kebab, lower or go
+	//#enum,names=snake,text
+	                    also marshals the values as their names
 	//#null             at the end of a const line marks the null value
 	//#exclude          at the end of a const line excludes the const from the values
 	//#custom           in the doc comment of a method keeps a hand-written
@@ -79,6 +83,15 @@ For nullable enums (marked with //#null):
 
 For enums with ,jsonschema flag:
   - JSONSchema() *jsonschema.Schema
+
+For integer enums with ,names=style flag:
+  - String() string - Implements fmt.Stringer with the name
+  - EnumNames() []string - Returns the names of all values
+  - Set(name string) error - Sets the value with the name, implements flag.Value
+
+For integer enums with ,names=style,text flags:
+  - MarshalText/UnmarshalText - Marshal the values as their names,
+    also as JSON strings
 
 # Example
 

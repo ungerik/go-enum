@@ -40,6 +40,13 @@ type Enum struct {
 	Null string
 	// JSONSchema indicates if ,jsonschema flag was set
 	JSONSchema bool
+	// Names is the style of the names of the values set with the
+	// names=style flag, one of snake, kebab, lower or go, or empty
+	// if the values have no names. Only integer enums have names.
+	Names string
+	// Text indicates if the ,text flag was set, which needs names
+	// and marshals the values as their names
+	Text bool
 	// CustomMethods names methods marked `//#custom` in their doc comment.
 	// These are hand-written and must not be regenerated or replaced.
 	// Keyed by the generator's method name (e.g. "UnmarshalJSON").
@@ -71,6 +78,9 @@ type Value struct {
 	StringExpr string
 	// JSONExpr is a Go expression of the value for the JSON Schema enum
 	JSONExpr string
+	// EnumName is the name of the value in the style of Enum.Names,
+	// empty for the null value or if the enum has no names
+	EnumName string
 	// Null indicates the null value marked with //#null
 	Null bool
 }
@@ -109,8 +119,24 @@ func (e *Enum) LastIndex() int {
 	return len(e.Values) - 1
 }
 
-// JSONType returns the JSON Schema type for this enum's underlying type.
+// HasNames returns true if the values of an integer enum
+// have names set with the names=style flag.
+func (e *Enum) HasNames() bool {
+	return e.Names != "" && e.IsIntType()
+}
+
+// HasText returns true if the values of an integer enum with names
+// are marshaled as their names because the text flag was set.
+func (e *Enum) HasText() bool {
+	return e.Text && e.HasNames()
+}
+
+// JSONType returns the JSON Schema type for this enum's underlying type,
+// or string if the values are marshaled as their names.
 func (e *Enum) JSONType() string {
+	if e.HasText() {
+		return "string"
+	}
 	switch info := e.basicType().Info(); {
 	case info&types.IsNumeric != 0:
 		return "number"

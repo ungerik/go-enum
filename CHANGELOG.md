@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `//#enum,names=style` gives the values of integer enums names derived
+  from their const names in the style `snake`, `kebab`, `lower` or `go`,
+  like `http_error` for `PriorityHTTPError`. It generates `String()` with
+  the name, `EnumNames() []string` and `Set(name string) error`, which
+  together with `String` implements `flag.Value`.
+- `//#enum,names=style,text` also generates `MarshalText` and
+  `UnmarshalText`, so `encoding/json` and other encoders use the names.
+  Nullable enums get a `MarshalJSON` and `UnmarshalJSON` for the names,
+  and the JSON Schema lists the names.
+
+### Upgrading
+
+- Without the new flags nothing changes. With `names`, a hand-written or
+  stringer-generated `String` method of the enum must be marked `//#custom`
+  or deleted. With `text`, JSON numbers of the enum are no longer accepted.
+
 ## [v1.3.0] - 2026-10-15
 
 ### Added
