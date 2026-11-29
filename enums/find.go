@@ -14,6 +14,7 @@ import (
 	"maps"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -355,22 +356,32 @@ func findEnumTypeSpecs(fset *token.FileSet, file *ast.File) ([]enumTypeSpec, err
 	return specs, nil
 }
 
+// flagSeparatorSpaces matches a comma or = of the flags of a //#enum
+// comment with the spaces around it
+var flagSeparatorSpaces = regexp.MustCompile(`\s*([,=])\s*`)
+
 // parseEnumMarker parses a //#enum comment with optional comma separated
 // flags: jsonschema, names=style with a style of nameStyles, and text,
 // which needs names. Unknown flags are ignored. A //#enum comment with
 // an invalid names or text flag returns ok and a description of the error.
+// The flags end before // or the first space that isn't next to a comma
+// or =, so that a trailing comment like //#enum,text // kinds isn't a flag.
 func parseEnumMarker(text string) (flags enumFlags, ok bool, flagErr string) {
 	list, ok := strings.CutPrefix(text, "//#enum")
 	if !ok {
 		return flags, false, ""
 	}
-	list = strings.TrimSpace(list)
+	list, _, _ = strings.Cut(list, "//")
+	list = strings.TrimSpace(flagSeparatorSpaces.ReplaceAllString(list, "$1"))
 	if list == "" {
 		return flags, true, ""
 	}
 	list, ok = strings.CutPrefix(list, ",")
 	if !ok {
 		return flags, false, ""
+	}
+	if i := strings.IndexFunc(list, unicode.IsSpace); i >= 0 {
+		list = list[:i]
 	}
 	styles := "names=" + strings.Join(nameStyles, ", names=")
 	for flag := range strings.SplitSeq(list, ",") {

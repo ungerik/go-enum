@@ -68,6 +68,12 @@ func TestParseEnumMarker(t *testing.T) {
 		"//#enum,text,names=go,jsonschema": {names: "go", text: true, jsonSchema: true},
 		"//#enum,names=lower,unknown,text": {names: "lower", text: true},
 		"//#enum,jsonschema=x":             {},
+		// Trailing comments after the flags
+		"//#enum // kinds":                       {},
+		"//#enum,names=snake // kinds of things": {names: "snake"},
+		"//#enum,names=snake,text//kinds":        {names: "snake", text: true},
+		"//#enum,names=snake kinds of things":    {names: "snake"},
+		"//#enum,jsonschema, names = go kinds":   {jsonSchema: true, names: "go"},
 	} {
 		flags, ok, flagErr := parseEnumMarker(text)
 		assert.True(t, ok, text)
