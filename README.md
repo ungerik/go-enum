@@ -528,8 +528,9 @@ Rules:
 - A method the generator would produce without `//#custom` is replaced
   only if it was generated before, recognized by the whole doc comment of
   the generated method, with or without a period at the end of its lines
-  like added by the godot linter, and also by its code for `UnmarshalJSON`,
-  whose doc comment is a common phrase. Else it is an error, so that a
+  like added by the godot linter, and also by its code for the
+  `UnmarshalJSON` of nullable enums without `text`, whose doc comment is a
+  common phrase. Else it is an error, so that a
   hand-written method without the marker and without exactly that doc
   comment is not silently replaced. A hand-written method with the doc
   comment of the generated method is replaced, mark it with `//#custom`
@@ -825,7 +826,7 @@ Integer-based enums:
 - `byte` (alias for uint8)
 - Any integer-based type of the package
 
-Float and bool-based enums get all methods except `String` and the nullable `Scan` and `Value`.
+Float and bool-based enums get all methods except `String` and the nullable `Scan` and `Value`, and can't use the `names` flag.
 
 ## Requirements
 
@@ -901,7 +902,8 @@ they are referenced by name, and their duplicates can't be detected.
 Before v1.2.0 every method with the name of a generated method was replaced,
 which silently overwrote hand-written methods. Now a method is only replaced
 if it was generated before, recognized by the whole generated doc comment, and
-for `UnmarshalJSON`, whose doc comment is a common phrase, also by its code.
+for the `UnmarshalJSON` of nullable enums without `text`, whose doc comment
+is a common phrase, also by its code.
 Every other method that would be generated is an error, and `//#custom` keeps
 it. A method with the doc comment of a method that is never generated for
 the underlying type, like the doc comment of `String` of string enums at
