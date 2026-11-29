@@ -74,11 +74,28 @@ func TestParseEnumMarker(t *testing.T) {
 		"//#enum,names=snake,text//kinds":        {names: "snake", text: true},
 		"//#enum,names=snake kinds of things":    {names: "snake"},
 		"//#enum,jsonschema, names = go kinds":   {jsonSchema: true, names: "go"},
+		"//#enum,text,names=go // see #enum":     {names: "go", text: true},
 	} {
 		flags, ok, flagErr := parseEnumMarker(text)
 		assert.True(t, ok, text)
 		assert.Empty(t, flagErr, text)
 		assert.Equal(t, want, flags, text)
+	}
+	// Value: protects=a marker in the trailing comment, like a second //#enum with flags, is an invalid marker comment;
+	// fails_when=the trailing comment is cut off without checking it, so the flags of the second marker are silently ignored;
+	// why_new=the rows above only cover trailing comments without markers;
+	// seam=none;
+	// no_claim=none
+	for _, text := range []string{
+		"//#enum //#enum",
+		"//#enum //#null",
+		"//#enum,jsonschema //#enum,names=snake,text",
+		"//#enum,jsonschema // kinds //#exclude",
+		"//#enum,names=snake #custom",
+		"//#enum,names=snake // #enum,text",
+	} {
+		_, ok, _ := parseEnumMarker(text)
+		assert.False(t, ok, text)
 	}
 	for text, wantErr := range map[string]string{
 		"//#enum,names":                "needs a style",

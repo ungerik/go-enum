@@ -366,22 +366,31 @@ var flagSeparatorSpaces = regexp.MustCompile(`\s*([,=])\s*`)
 // an invalid names or text flag returns ok and a description of the error.
 // The flags end before // or the first space that isn't next to a comma
 // or =, so that a trailing comment like //#enum,text // kinds isn't a flag.
+// A trailing comment that starts with a marker, like a second //#enum,
+// is no valid marker comment, so that its flags aren't silently ignored.
 func parseEnumMarker(text string) (flags enumFlags, ok bool, flagErr string) {
 	list, ok := strings.CutPrefix(text, "//#enum")
 	if !ok {
 		return flags, false, ""
 	}
-	list, _, _ = strings.Cut(list, "//")
+	list, comment, _ := strings.Cut(list, "//")
 	list = strings.TrimSpace(flagSeparatorSpaces.ReplaceAllString(list, "$1"))
+	comments := strings.Split(comment, "//")
+	if i := strings.IndexFunc(list, unicode.IsSpace); i >= 0 {
+		comments = append(comments, list[i:])
+		list = list[:i]
+	}
+	for _, c := range comments {
+		if commentMarker(&ast.Comment{Text: "//" + c}) != "" {
+			return flags, false, ""
+		}
+	}
 	if list == "" {
 		return flags, true, ""
 	}
 	list, ok = strings.CutPrefix(list, ",")
 	if !ok {
 		return flags, false, ""
-	}
-	if i := strings.IndexFunc(list, unicode.IsSpace); i >= 0 {
-		list = list[:i]
 	}
 	styles := "names=" + strings.Join(nameStyles, ", names=")
 	for flag := range strings.SplitSeq(list, ",") {

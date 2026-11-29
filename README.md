@@ -351,6 +351,7 @@ and the flags end at `//` or at the first space that isn't next to `,` or
 | `//#enums`                                         | No enum, `#enums` is no marker                     |
 | `// #enum`, `//#enum colors`                       | Error: invalid marker comment                      |
 | `//#enum` in the doc comment, or twice             | Error: invalid marker comment                      |
+| `//#enum,jsonschema //#enum,text`, `//#enum // #null` | Error: invalid marker comment, a marker can't follow as comment |
 | `//#enum,names`                                    | Error: `names` needs a style                       |
 | `//#enum,names=camel`                              | Error: unknown style                               |
 | `//#enum,names=snake,names=go`                     | Error: `names` is used more than once              |
