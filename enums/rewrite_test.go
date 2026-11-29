@@ -3099,6 +3099,23 @@ const (
 	KeyA    Key = "a"
 )
 `,
+		// Value: protects=the parameters and locals of the names methods don't shadow consts named like them;
+		// fails_when=a names template uses a fixed name instead of Param, so *k = name assigns the parameter;
+		// why_new=the rows above use enums without names;
+		// seam=none;
+		// no_claim=does not run the methods, only builds them
+		"names and text": `package example
+
+type kind int //#enum,names=snake,text
+
+const (
+	null kind = 0 //#null
+	name kind = 1
+	text kind = 2
+	err  kind = 3
+	j    kind = 4
+)
+`,
 		"alternative with _": `package example
 
 type kind string //#enum
@@ -3439,4 +3456,418 @@ func TestRewrite_ReadOnlyFile(t *testing.T) {
 	require.NoError(t, os.Chmod(filepath.Join(dir, "status.go"), 0444))
 	require.Error(t, Rewrite(dir, nil, nil, false))
 	assert.Equal(t, source, readFile(t, dir, "status.go"))
+}
+
+// TestRewrite_Names verifies the methods generated for the names=style
+// and text flags of integer enums: String, EnumNames and Set for names,
+// MarshalText and UnmarshalText for text, and that JSON of a nullable enum
+// with text uses the names like encoding/json does with MarshalText for an
+// enum that is not nullable.
+func TestRewrite_Names(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		"priority.go": `package example
+
+type Priority int //#enum,names=snake,text
+
+const (
+	PriorityNull      Priority = 0 //#null
+	PriorityLow       Priority = 1
+	PriorityHTTPError Priority = 2
+)
+`,
+		"level.go": `package example
+
+type Level uint8 //#enum,names=kebab,text
+
+const (
+	LevelDebug Level = iota
+	LevelWarnOnly
+)
+`,
+		// Value: protects=the zero value of an enum starting at iota + 1 is marshaled as empty text and read back;
+		// fails_when=MarshalText returns an error for the invalid 0, or UnmarshalText rejects empty text;
+		// why_new=Priority and Level have valid zero values;
+		// seam=none;
+		// no_claim=does not cover encoders other than encoding/json
+		"kind.go": `package example
+
+type Kind int8 //#enum,names=snake,text
+
+const (
+	KindA Kind = iota + 1
+	KindB
+)
+`,
+		// Value: protects=an unset nullable enum whose 0 is invalid is marshaled and read back as the null value;
+		// fails_when=MarshalText returns an error for 0 of a nullable enum, or empty text is read as 0;
+		// why_new=the null value of Priority is 0;
+		// seam=none;
+		// no_claim=none
+		"size.go": `package example
+
+type Size uint8 //#enum,names=snake,text
+
+const (
+	SizeNone  Size = 255 //#null
+	SizeSmall Size = 1
+)
+`,
+		"weekday.go": `package example
+
+type Weekday int //#enum,names=go
+
+const (
+	Sunday Weekday = iota
+	Monday
+)
+`,
+	})
+	require.NoError(t, Rewrite(dir, nil, nil, false))
+	require.NoError(t, ValidateRewrite(dir, nil, false))
+	weekday := readFile(t, dir, "weekday.go")
+	assert.Contains(t, weekday, "func (w Weekday) String() string {")
+	assert.Contains(t, weekday, "func (w *Weekday) Set(name string) error {")
+	assert.Contains(t, weekday, "func (Weekday) EnumNames() []string {")
+	assert.NotContains(t, weekday, "MarshalText", "only generated with the text flag")
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "names_test.go"), []byte(`package example
+
+import (
+	"encoding/json"
+	"flag"
+	"reflect"
+	"testing"
+)
+
+func TestNames(t *testing.T) {
+	type doc struct {
+		P Priority      `+"`json:\"p\"`"+`
+		L Level         `+"`json:\"l\"`"+`
+		M map[Level]int `+"`json:\"m\"`"+`
+	}
+	data, err := json.Marshal(doc{P: PriorityHTTPError, L: LevelWarnOnly, M: map[Level]int{LevelDebug: 1}})
+	if want := `+"`"+`{"p":"http_error","l":"warn-only","m":{"debug":1}}`+"`"+`; err != nil || string(data) != want {
+		t.Fatalf("got %s, %v, want %s", data, err, want)
+	}
+	var d doc
+	if err := json.Unmarshal(data, &d); err != nil || d.P != PriorityHTTPError || d.L != LevelWarnOnly || d.M[LevelDebug] != 1 {
+		t.Fatalf("got %+v, %v", d, err)
+	}
+	// JSON null sets the null value, also over another value
+	d = doc{P: PriorityLow}
+	if err := json.Unmarshal([]byte(`+"`"+`{"p":null}`+"`"+`), &d); err != nil || d.P != PriorityNull {
+		t.Fatalf("got %+v, %v", d, err)
+	}
+	data, err = json.Marshal(doc{})
+	if want := `+"`"+`{"p":null,"l":"debug","m":null}`+"`"+`; err != nil || string(data) != want {
+		t.Fatalf("got %s, %v, want %s", data, err, want)
+	}
+	// JSON numbers, unknown names, numbers as strings and empty text
+	// of an enum with the valid value 0
+	for _, invalid := range []string{`+"`"+`{"p":2}`+"`"+`, `+"`"+`{"p":"high"}`+"`"+`, `+"`"+`{"p":"2"}`+"`"+`, `+"`"+`{"l":1}`+"`"+`, `+"`"+`{"l":""}`+"`"+`} {
+		if err := json.Unmarshal([]byte(invalid), &d); err == nil {
+			t.Errorf("unmarshaled %s", invalid)
+		}
+	}
+	// Invalid values other than 0 can't be marshaled
+	for _, invalid := range []any{doc{P: 7}, doc{L: 255}, map[Level]int{8: 1}, Kind(3), Size(3)} {
+		if _, err := json.Marshal(invalid); err == nil {
+			t.Errorf("marshaled %+v", invalid)
+		}
+	}
+	// An invalid 0 is empty text, which is read back as 0,
+	// or as the null value of a nullable enum
+	type kindDoc struct {
+		K Kind `+"`"+`json:"k"`+"`"+`
+		S Size `+"`"+`json:"s"`+"`"+`
+	}
+	data, err = json.Marshal(kindDoc{K: 0, S: 0})
+	if want := `+"`"+`{"k":"","s":""}`+"`"+`; err != nil || string(data) != want {
+		t.Fatalf("got %s, %v, want %s", data, err, want)
+	}
+	kd := kindDoc{K: KindB, S: SizeSmall}
+	if err := json.Unmarshal([]byte(`+"`"+`{"k":"","s":""}`+"`"+`), &kd); err != nil || kd.K != 0 || kd.S != SizeNone {
+		t.Fatalf("got %+v, %v, want empty text as 0 of Kind and the null value of Size", kd, err)
+	}
+	for _, invalid := range []string{`+"`"+`{"k":"0"}`+"`"+`, `+"`"+`{"s":"0"}`+"`"+`} {
+		if err := json.Unmarshal([]byte(invalid), &kd); err == nil {
+			t.Errorf("unmarshaled %s", invalid)
+		}
+	}
+	for got, want := range map[string]string{
+		PriorityNull.String():      "",
+		PriorityHTTPError.String(): "http_error",
+		Priority(7).String():       "Priority(7)",
+		Level(7).String():          "Level(7)",
+		Monday.String():            "Monday",
+	} {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	if got, want := Priority(0).EnumNames(), []string{"", "low", "http_error"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	p := PriorityLow
+	if err := p.Set(""); err != nil || p != PriorityNull {
+		t.Errorf("the null value has the empty name: %v, %v", p, err)
+	}
+	var l Level
+	if err := l.Set(""); err == nil {
+		t.Error("a value without null value has no empty name")
+	}
+	flags := flag.NewFlagSet("test", flag.ContinueOnError)
+	flags.Var(&l, "level", "log level")
+	if err := flags.Parse([]string{"-level", "warn-only"}); err != nil || l != LevelWarnOnly {
+		t.Errorf("got %v, %v", l, err)
+	}
+}
+`), 0644))
+	requireTestsPass(t, dir)
+}
+
+// TestRewrite_HandWrittenTextUnmarshalJSON verifies that a hand-written
+// UnmarshalJSON of a nullable enum without the text flag, which has the code
+// generated with the text flag but the common doc comment of the UnmarshalJSON
+// generated without it, is not replaced by the generated method.
+//
+// Value: protects=a hand-written UnmarshalJSON that decodes names is not replaced by the one decoding numbers;
+// fails_when=the text UnmarshalJSON template has the common doc comment, so the code alone counts as generated;
+// why_new=TestRewrite_KeepsHandWrittenMethodWithStandardDoc covers other code;
+// seam=none;
+// no_claim=does not cover hand-written methods that copy the whole generated doc comment
+func TestRewrite_HandWrittenTextUnmarshalJSON(t *testing.T) {
+	source := `package example
+
+import (
+	"bytes"
+	"encoding/json"
+)
+
+type Kind int //#enum
+
+const (
+	KindUnknown Kind = 0 //#null
+	KindA       Kind = 1
+)
+
+// UnmarshalJSON implements encoding/json.Unmarshaler
+func (k *Kind) UnmarshalJSON(j []byte) error {
+	if bytes.Equal(j, []byte("null")) {
+		*k = KindUnknown
+		return nil
+	}
+	var name string
+	if err := json.Unmarshal(j, &name); err != nil {
+		return err
+	}
+	return k.UnmarshalText([]byte(name))
+}
+
+func (k *Kind) UnmarshalText(text []byte) error {
+	*k = KindA
+	return nil
+}
+`
+	dir := writeFiles(t, map[string]string{"kind.go": source})
+	err := Rewrite(dir, nil, nil, false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Kind.UnmarshalJSON")
+	assert.Contains(t, err.Error(), "//#custom")
+	assert.Equal(t, source, readFile(t, dir, "kind.go"))
+}
+
+// TestRewrite_NamesJSONSchema verifies that the JSON Schema of an enum
+// with the text flag lists the names, because the values are marshaled
+// as their names.
+func TestRewrite_NamesJSONSchema(t *testing.T) {
+	dir := writeFiles(t, map[string]string{
+		"priority.go": `package example
+
+type Priority int //#enum,jsonschema,names=snake,text
+
+const (
+	PriorityNull Priority = 0 //#null
+	PriorityLow  Priority = 1
+	PriorityHigh Priority = 2
+)
+`,
+		// Value: protects=the schema of a text enum without null value lists the names;
+		// fails_when=the non-nullable part of the JSONSchema template lists the numbers;
+		// why_new=Priority covers only the oneOf part of nullable enums;
+		// seam=none;
+		// no_claim=does not build the package, which needs the jsonschema module
+		"level.go": `package example
+
+type Level uint8 //#enum,jsonschema,names=kebab,text
+
+const (
+	LevelDebug Level = iota
+	LevelWarnOnly
+)
+`,
+	})
+	require.NoError(t, Rewrite(dir, nil, nil, false))
+	assert.Contains(t, readFile(t, dir, "priority.go"), `Type: "string",
+				Enum: []any{
+					"low",
+					"high",
+				},`)
+	assert.Contains(t, readFile(t, dir, "level.go"), `Type: "string",
+		Enum: []any{
+			"debug",
+			"warn-only",
+		},`)
+
+	// Value: protects=removing jsonschema and text removes the JSONSchema method that listed the names;
+	// fails_when=wasGenerated stops trying the text variants, so the removal fails as a changed method;
+	// why_new=TestRewrite_NamesFlagsChanged never uses jsonschema, the only template that branches on text;
+	// seam=none;
+	// no_claim=does not build the package, which needs the jsonschema module
+	removed := strings.Replace(readFile(t, dir, "priority.go"), "//#enum,jsonschema,names=snake,text", "//#enum,names=snake", 1)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "priority.go"), []byte(removed), 0644))
+	require.NoError(t, Rewrite(dir, nil, nil, false))
+	result := readFile(t, dir, "priority.go")
+	assert.NotContains(t, result, "JSONSchema")
+	assert.NotContains(t, result, "MarshalText")
+	assert.Contains(t, result, `return "high"`)
+}
+
+// TestRewrite_NamesFlagsChanged verifies that the methods generated for
+// names are removed or replaced when the flags are removed or changed,
+// also when the text flag replaced the JSON methods of a nullable enum.
+func TestRewrite_NamesFlagsChanged(t *testing.T) {
+	source := `package example
+
+type Priority int //#enum,names=kebab,text
+
+const (
+	PriorityNull     Priority = 0 //#null
+	PriorityWarnOnly Priority = 1
+)
+`
+	for name, c := range map[string]struct {
+		marker string
+		// constLine replaces the line of PriorityNull if not empty
+		constLine string
+		want      []string
+		absent    []string
+	}{
+		"flags removed": {
+			marker: "//#enum",
+			want:   []string{"return json.Marshal(int(p))"},
+			absent: []string{"String()", "EnumNames", "Set(", "MarshalText", "UnmarshalText", "warn-only"},
+		},
+		"text removed": {
+			marker: "//#enum,names=kebab",
+			want:   []string{"return json.Marshal(int(p))", `return "warn-only"`},
+			absent: []string{"MarshalText", "UnmarshalText"},
+		},
+		"style changed": {
+			marker: "//#enum,names=snake,text",
+			want:   []string{`return "warn_only"`, "p.MarshalText()"},
+			absent: []string{"warn-only"},
+		},
+		// Value: protects=excluding the null value of a text enum removes the text MarshalJSON and UnmarshalJSON that name the excluded const;
+		// fails_when=the text JSON templates get an {{if}} or {{range}}, so they have no body pattern and wasGenerated can't find the excluded const among the values;
+		// why_new=the rows above keep the null value, so the JSON methods are still generated; the //#exclude test of null values uses a string enum without text;
+		// seam=none;
+		// no_claim=does not run the generated methods
+		"null excluded": {
+			marker:    "//#enum,names=kebab,text",
+			constLine: "PriorityNull     Priority = 0 //#exclude",
+			want:      []string{"if p == 0 {", `"warn-only",`},
+			absent:    []string{"MarshalJSON", "UnmarshalJSON", "IsNull", "case PriorityNull"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeFiles(t, map[string]string{"priority.go": source})
+			require.NoError(t, Rewrite(dir, nil, nil, false))
+			changed := strings.Replace(readFile(t, dir, "priority.go"), "//#enum,names=kebab,text", c.marker, 1)
+			if c.constLine != "" {
+				changed = strings.Replace(changed, "PriorityNull     Priority = 0 //#null", c.constLine, 1)
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "priority.go"), []byte(changed), 0644))
+			require.NoError(t, Rewrite(dir, nil, nil, false))
+			result := readFile(t, dir, "priority.go")
+			for _, want := range c.want {
+				assert.Contains(t, result, want)
+			}
+			for _, absent := range c.absent {
+				assert.NotContains(t, result, absent)
+			}
+			requireBuilds(t, dir)
+			require.NoError(t, ValidateRewrite(dir, nil, false))
+		})
+	}
+}
+
+// TestRewrite_NamesHandWrittenString verifies that a hand-written String
+// of an integer enum, like from stringer, is an error with the names flag
+// unless it is marked with //#custom, and that it is kept without the flag
+// also with the doc comment of the String method of string enums.
+func TestRewrite_NamesHandWrittenString(t *testing.T) {
+	source := `package example
+
+type Priority int //#enum%s
+
+const (
+	PriorityLow  Priority = 1
+	PriorityHigh Priority = 2
+)
+
+// String implements the fmt.Stringer interface for Priority
+%sfunc (p Priority) String() string {
+	if p == PriorityHigh {
+		return "HIGH"
+	}
+	return "LOW"
+}
+`
+	t.Run("without names", func(t *testing.T) {
+		dir := writeFiles(t, map[string]string{"priority.go": fmt.Sprintf(source, "", "")})
+		require.NoError(t, Rewrite(dir, nil, nil, false))
+		assert.Contains(t, readFile(t, dir, "priority.go"), `return "HIGH"`)
+		requireBuilds(t, dir)
+	})
+	t.Run("names", func(t *testing.T) {
+		dir := writeFiles(t, map[string]string{"priority.go": fmt.Sprintf(source, ",names=snake", "")})
+		err := Rewrite(dir, nil, nil, false)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "Priority.String")
+		assert.Contains(t, err.Error(), "//#custom")
+	})
+	t.Run("names custom", func(t *testing.T) {
+		dir := writeFiles(t, map[string]string{"priority.go": fmt.Sprintf(source, ",names=snake,text", "//\n//#custom\n")})
+		require.NoError(t, Rewrite(dir, nil, nil, false))
+		result := readFile(t, dir, "priority.go")
+		assert.Contains(t, result, `return "HIGH"`)
+		assert.Contains(t, result, `case "high":`, "Set uses the names, not the custom String")
+		assert.Equal(t, 1, strings.Count(result, ") String() string"))
+		require.NoError(t, ValidateRewrite(dir, nil, false))
+		// Value: protects=values marshaled with a custom String can be unmarshaled again;
+		// fails_when=MarshalText calls the custom String, whose text Set doesn't accept;
+		// why_new=the assertions above only check the generated source;
+		// seam=none;
+		// no_claim=does not cover a custom MarshalText
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "priority_test.go"), []byte(`package example
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestCustomString(t *testing.T) {
+	data, err := json.Marshal(PriorityHigh)
+	if err != nil || string(data) != `+"`"+`"high"`+"`"+` {
+		t.Fatalf("got %s, %v", data, err)
+	}
+	var p Priority
+	if err := json.Unmarshal(data, &p); err != nil || p != PriorityHigh {
+		t.Fatalf("got %v, %v", p, err)
+	}
+}
+`), 0644))
+		requireTestsPass(t, dir)
+	})
 }

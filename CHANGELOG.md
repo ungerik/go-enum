@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v1.4.0] - 2026-11-29
+
+### Added
+
+- `//#enum,names=style` gives the values of integer enums names derived
+  from their const names in the style `snake`, `kebab`, `lower` or `go`,
+  like `http_error` for `PriorityHTTPError`. It generates `String()` with
+  the name, `EnumNames() []string` and `Set(name string) error`, which
+  together with `String` implements `flag.Value`.
+- `//#enum,names=style,text` also generates `MarshalText` and
+  `UnmarshalText`, so `encoding/json` and other encoders use the names.
+  An invalid 0, like an unset field, is written as empty text, which
+  `UnmarshalText` reads back as 0, or as the null value of a nullable enum.
+  Other invalid values are an error of `MarshalText`.
+  Nullable enums get a `MarshalJSON` and `UnmarshalJSON` for the names,
+  and the JSON Schema lists the names.
+- The README has tables of every `//#enum` comment form, of what each
+  flag combination generates, and of how each variant is written to JSON
+  and read back.
+
+### Fixed
+
+- A comment after the `//#enum` marker works: `//#enum // colors` was an
+  invalid marker comment, and `//#enum,jsonschema // colors` silently
+  lost the `jsonschema` flag. Spaces around `,` and `=` of the flags are
+  allowed, and a marker in the comment, like a second `//#enum`, is an error.
+
+### Upgrading
+
+- Without the new flags nothing changes. With `names`, a hand-written or
+  stringer-generated `String` method of the enum must be marked `//#custom`
+  or deleted. With `text`, JSON numbers of the enum are no longer accepted.
+
 ## [v1.3.0] - 2026-10-15
 
 ### Added
@@ -292,7 +325,8 @@ are unchanged:
 
 Initial tagged release.
 
-[Unreleased]: https://github.com/ungerik/go-enum/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/ungerik/go-enum/compare/v1.4.0...HEAD
+[v1.4.0]: https://github.com/ungerik/go-enum/compare/v1.3.0...v1.4.0
 [v1.3.0]: https://github.com/ungerik/go-enum/compare/v1.2.0...v1.3.0
 [v1.2.0]: https://github.com/ungerik/go-enum/compare/v1.1.0...v1.2.0
 [v1.1.0]: https://github.com/ungerik/go-enum/compare/v1.0.0...v1.1.0
