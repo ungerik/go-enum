@@ -35,9 +35,9 @@ var generatedMethods = []struct {
 	{"IsNull", isNullTemplate, (*Enum).IsNullable},
 	{"IsNotNull", isNotNullTemplate, (*Enum).IsNullable},
 	{"SetNull", setNullTemplate, (*Enum).IsNullable},
-	{"MarshalJSON", nullableMarshalJSONTemplate, isNullableNumber},
+	{"MarshalJSON", nullableMarshalJSONTemplate, isNullableUnderlying},
 	{"MarshalJSON", nullableTextMarshalJSONTemplate, isNullableText},
-	{"UnmarshalJSON", nullableUnmarshalJSONTemplate, isNullableNumber},
+	{"UnmarshalJSON", nullableUnmarshalJSONTemplate, isNullableUnderlying},
 	{"UnmarshalJSON", nullableTextUnmarshalJSONTemplate, isNullableText},
 	{"Scan", nullableStringScanTemplate, isNullableString},
 	{"Scan", nullableIntScanTemplate, isNullableInt},
@@ -52,9 +52,9 @@ func isNullableString(e *Enum) bool { return e.IsNullable() && e.IsStringType() 
 
 func isNullableInt(e *Enum) bool { return e.IsNullable() && e.IsIntType() }
 
-// isNullableNumber reports whether a nullable enum
-// is marshaled as JSON value of its underlying type.
-func isNullableNumber(e *Enum) bool { return e.IsNullable() && !e.HasText() }
+// isNullableUnderlying reports whether a nullable enum is marshaled as
+// JSON value of its underlying type, which can be any type, not only a number.
+func isNullableUnderlying(e *Enum) bool { return e.IsNullable() && !e.HasText() }
 
 // isNullableText reports whether a nullable enum is marshaled as JSON string
 // of its names, because MarshalText would be used without MarshalJSON.
@@ -485,21 +485,32 @@ func ({{.Recv}} *{{.Type}}) Set({{.Param "name" "n"}} string) error {
 
 var marshalTextTemplate = template.Must(template.New("").Parse(`
 // MarshalText implements encoding.TextMarshaler for {{.Type}}
-// by returning the name of {{.Recv}}, or an error if {{.Recv}} is invalid.
+// by returning the name of {{.Recv}}, or empty text for 0 if 0 is not valid,
+// which UnmarshalText reads back as 0, or as the null value if there is one,
+// or an error if {{.Recv}} is another invalid value.
 func ({{.Recv}} {{.Type}}) MarshalText() ([]byte, error) {
 	switch {{.Recv}} {
 	{{range .Values}}case {{.Name}}:
 		return []byte({{printf "%q" .EnumName}}), nil
 	{{end}}}
+	if {{.Recv}} == 0 {
+		return []byte{}, nil
+	}
 	return nil, fmt.Errorf("can't marshal invalid value %d of type {{.Package}}.{{.Type}} as text", {{.Recv}})
 }
 `))
 
 var unmarshalTextTemplate = template.Must(template.New("").Parse(`
 // UnmarshalText implements encoding.TextUnmarshaler for {{.Type}}
-// by setting the value with the name in {{.Param "text" "t"}}.
+// by setting the value with the name in {{.Param "text" "t"}},
+// or 0 for empty text that is no name if 0 is not a valid value.
 func ({{.Recv}} *{{.Type}}) UnmarshalText({{.Param "text" "t"}} []byte) error {
-	return {{.Recv}}.Set(string({{.Param "text" "t"}}))
+	{{.Param "err" "e"}} := {{.Recv}}.Set(string({{.Param "text" "t"}}))
+	if {{.Param "err" "e"}} != nil && len({{.Param "text" "t"}}) == 0 && !{{.Type}}(0).Valid() {
+		*{{.Recv}} = 0
+		return nil
+	}
+	return {{.Param "err" "e"}}
 }
 `))
 

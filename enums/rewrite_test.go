@@ -3484,6 +3484,34 @@ const (
 	LevelWarnOnly
 )
 `,
+		// Value: protects=the zero value of an enum starting at iota + 1 is marshaled as empty text and read back;
+		// fails_when=MarshalText returns an error for the invalid 0, or UnmarshalText rejects empty text;
+		// why_new=Priority and Level have valid zero values;
+		// seam=none;
+		// no_claim=does not cover encoders other than encoding/json
+		"kind.go": `package example
+
+type Kind int8 //#enum,names=snake,text
+
+const (
+	KindA Kind = iota + 1
+	KindB
+)
+`,
+		// Value: protects=an unset nullable enum whose 0 is invalid is marshaled and read back as the null value;
+		// fails_when=MarshalText returns an error for 0 of a nullable enum, or empty text is read as 0;
+		// why_new=the null value of Priority is 0;
+		// seam=none;
+		// no_claim=none
+		"size.go": `package example
+
+type Size uint8 //#enum,names=snake,text
+
+const (
+	SizeNone  Size = 255 //#null
+	SizeSmall Size = 1
+)
+`,
 		"weekday.go": `package example
 
 type Weekday int //#enum,names=go
@@ -3534,14 +3562,36 @@ func TestNames(t *testing.T) {
 	if want := `+"`"+`{"p":null,"l":"debug","m":null}`+"`"+`; err != nil || string(data) != want {
 		t.Fatalf("got %s, %v, want %s", data, err, want)
 	}
-	for _, invalid := range []string{`+"`"+`{"p":2}`+"`"+`, `+"`"+`{"p":"high"}`+"`"+`, `+"`"+`{"l":1}`+"`"+`, `+"`"+`{"l":""}`+"`"+`} {
+	// JSON numbers, unknown names, numbers as strings and empty text
+	// of an enum with the valid value 0
+	for _, invalid := range []string{`+"`"+`{"p":2}`+"`"+`, `+"`"+`{"p":"high"}`+"`"+`, `+"`"+`{"p":"2"}`+"`"+`, `+"`"+`{"l":1}`+"`"+`, `+"`"+`{"l":""}`+"`"+`} {
 		if err := json.Unmarshal([]byte(invalid), &d); err == nil {
 			t.Errorf("unmarshaled %s", invalid)
 		}
 	}
-	for _, invalid := range []doc{{P: 7}, {L: 7}} {
+	// Invalid values other than 0 can't be marshaled
+	for _, invalid := range []any{doc{P: 7}, doc{L: 255}, map[Level]int{8: 1}, Kind(3), Size(3)} {
 		if _, err := json.Marshal(invalid); err == nil {
 			t.Errorf("marshaled %+v", invalid)
+		}
+	}
+	// An invalid 0 is empty text, which is read back as 0,
+	// or as the null value of a nullable enum
+	type kindDoc struct {
+		K Kind `+"`"+`json:"k"`+"`"+`
+		S Size `+"`"+`json:"s"`+"`"+`
+	}
+	data, err = json.Marshal(kindDoc{K: 0, S: 0})
+	if want := `+"`"+`{"k":"","s":""}`+"`"+`; err != nil || string(data) != want {
+		t.Fatalf("got %s, %v, want %s", data, err, want)
+	}
+	kd := kindDoc{K: KindB, S: SizeSmall}
+	if err := json.Unmarshal([]byte(`+"`"+`{"k":"","s":""}`+"`"+`), &kd); err != nil || kd.K != 0 || kd.S != SizeNone {
+		t.Fatalf("got %+v, %v, want empty text as 0 of Kind and the null value of Size", kd, err)
+	}
+	for _, invalid := range []string{`+"`"+`{"k":"0"}`+"`"+`, `+"`"+`{"s":"0"}`+"`"+`} {
+		if err := json.Unmarshal([]byte(invalid), &kd); err == nil {
+			t.Errorf("unmarshaled %s", invalid)
 		}
 	}
 	for got, want := range map[string]string{
@@ -3698,8 +3748,10 @@ const (
 `
 	for name, c := range map[string]struct {
 		marker string
-		want   []string
-		absent []string
+		// constLine replaces the line of PriorityNull if not empty
+		constLine string
+		want      []string
+		absent    []string
 	}{
 		"flags removed": {
 			marker: "//#enum",
@@ -3716,11 +3768,25 @@ const (
 			want:   []string{`return "warn_only"`, "p.MarshalText()"},
 			absent: []string{"warn-only"},
 		},
+		// Value: protects=excluding the null value of a text enum removes the text MarshalJSON and UnmarshalJSON that name the excluded const;
+		// fails_when=the text JSON templates get an {{if}} or {{range}}, so they have no body pattern and wasGenerated can't find the excluded const among the values;
+		// why_new=the rows above keep the null value, so the JSON methods are still generated; the //#exclude test of null values uses a string enum without text;
+		// seam=none;
+		// no_claim=does not run the generated methods
+		"null excluded": {
+			marker:    "//#enum,names=kebab,text",
+			constLine: "PriorityNull     Priority = 0 //#exclude",
+			want:      []string{"if p == 0 {", `"warn-only",`},
+			absent:    []string{"MarshalJSON", "UnmarshalJSON", "IsNull", "case PriorityNull"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := writeFiles(t, map[string]string{"priority.go": source})
 			require.NoError(t, Rewrite(dir, nil, nil, false))
 			changed := strings.Replace(readFile(t, dir, "priority.go"), "//#enum,names=kebab,text", c.marker, 1)
+			if c.constLine != "" {
+				changed = strings.Replace(changed, "PriorityNull     Priority = 0 //#null", c.constLine, 1)
+			}
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "priority.go"), []byte(changed), 0644))
 			require.NoError(t, Rewrite(dir, nil, nil, false))
 			result := readFile(t, dir, "priority.go")
