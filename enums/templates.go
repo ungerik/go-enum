@@ -420,8 +420,13 @@ func ({{.Recv}} {{.Type}}) MarshalJSON() ([]byte, error) {
 }
 `))
 
+// The doc comment differs from the one of nullableUnmarshalJSONTemplate,
+// which is a common phrase that is only recognized together with the code,
+// so that a hand-written UnmarshalJSON with this code but that common doc
+// comment is not replaced at an enum without the text flag.
 var nullableTextUnmarshalJSONTemplate = template.Must(template.New("").Parse(`
-// UnmarshalJSON implements encoding/json.Unmarshaler
+// UnmarshalJSON implements encoding/json.Unmarshaler for {{.Type}}
+// by setting {{.Null}} for the JSON null value, else the value with the name of a JSON string.
 func ({{.Recv}} *{{.Type}}) UnmarshalJSON({{.Param "j" "data"}} []byte) error {
 	if bytes.Equal({{.Param "j" "data"}}, []byte("null")) {
 		*{{.Recv}} = {{.Null}}
@@ -482,10 +487,11 @@ var marshalTextTemplate = template.Must(template.New("").Parse(`
 // MarshalText implements encoding.TextMarshaler for {{.Type}}
 // by returning the name of {{.Recv}}, or an error if {{.Recv}} is invalid.
 func ({{.Recv}} {{.Type}}) MarshalText() ([]byte, error) {
-	if !{{.Recv}}.Valid() {
-		return nil, fmt.Errorf("can't marshal invalid value %d of type {{.Package}}.{{.Type}} as text", {{.Recv}})
-	}
-	return []byte({{.Recv}}.String()), nil
+	switch {{.Recv}} {
+	{{range .Values}}case {{.Name}}:
+		return []byte({{printf "%q" .EnumName}}), nil
+	{{end}}}
+	return nil, fmt.Errorf("can't marshal invalid value %d of type {{.Package}}.{{.Type}} as text", {{.Recv}})
 }
 `))
 

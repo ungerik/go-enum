@@ -24,6 +24,13 @@ func TestValueName(t *testing.T) {
 		{"Mode", "Modern", "modern", "modern", "modern", "Modern"},
 		{"Priority", "Priority", "priority", "priority", "priority", "Priority"},
 		{"Priority", "Priority__", "priority", "priority", "priority", "Priority__"},
+		// Value: protects=a const that doesn't start with the type name keeps its whole name;
+		// fails_when=cutTypePrefix drops the comparison of the first letter, so FastRun becomes Run;
+		// why_new=the rows above without the prefix are shorter than the type name or share it;
+		// seam=none;
+		// no_claim=does not cover type names with a multi-byte first letter
+		{"Mode", "FastRun", "fast_run", "fast-run", "fastrun", "FastRun"},
+		{"Mode", "MostHigh", "most_high", "most-high", "mosthigh", "MostHigh"},
 		// Exported consts of an unexported type
 		{"kind", "KindA", "a", "a", "a", "A"},
 		{"kind", "kindA", "a", "a", "a", "A"},
