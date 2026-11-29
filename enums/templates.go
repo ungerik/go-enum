@@ -220,11 +220,17 @@ func (e *Enum) wasGenerated(fset *token.FileSet, fn *ast.FuncDecl) bool {
 	}
 	// Generated without or with a value as null value, which the code of
 	// every method generated for a null value contains, except EnumNames
-	// of an integer enum, which has the empty name of the null value
+	// of an integer enum, which has the empty name of the null value.
+	// The current null value comes first, because a flag removed from a
+	// nullable enum leaves it unchanged, so that a method is found without
+	// trying every value of a large enum.
 	nulls := []string{""}
+	if e.Null != "" {
+		nulls = append(nulls, e.Null)
+	}
 	emptyName := e.IsIntType() && strings.Contains(existing, `""`)
 	for _, v := range e.Values {
-		if emptyName || strings.Contains(existing, v.Name) {
+		if v.Name != e.Null && (emptyName || strings.Contains(existing, v.Name)) {
 			nulls = append(nulls, v.Name)
 		}
 	}
