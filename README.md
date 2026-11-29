@@ -322,12 +322,45 @@ is an error. Their values are not used, because they are not compiled in
 regular builds, and a test file that doesn't parse or has an invalid
 `//go:build` line, like one being edited, is skipped.
 
+### Flags of `//#enum`
+
+The `//#enum` comment at the end of the type line takes comma separated flags:
+
+| Flag          | Effect                                             |
+| ------------- | -------------------------------------------------- |
+| `jsonschema`  | Generates `JSONSchema()`, see [JSON Schema Support](#json-schema-support) |
+| `names=style` | Names the values of an integer enum in the style `snake`, `kebab`, `lower` or `go`, see [Names of Integer Values](#names-of-integer-values-namesstyle-text) |
+| `text`        | Marshals the values as their names, needs `names=style` |
+
+The marker must be written exactly as `//#enum` at the end of the type line.
+Other words like `//#enums` and unknown flags are ignored, but an invalid
+`names` or `text` flag is an error. Spaces around `,` and `=` are allowed,
+and the flags end at `//` or at the first space that isn't next to `,` or
+`=`, so a trailing comment is no flag:
+
+| Comment at the end of the type line                | Result                                             |
+| -------------------------------------------------- | -------------------------------------------------- |
+| `//#enum`                                          | Enum without flags                                 |
+| `//#enum,jsonschema,names=snake,text`              | `jsonschema`, `names=snake` and `text`             |
+| `//#enum, names = snake, text`                     | `names=snake` and `text`                           |
+| `//#enum,jsonschema // colors of the UI`           | `jsonschema`, the flags end at `//`                |
+| `//#enum // colors of the UI`                      | Enum without flags                                 |
+| `//#enum,names=snake colors of the UI`             | `names=snake`, the flags end at the space          |
+| `//#enum,names=snake text`                         | Only `names=snake`, `text` is a word of the comment |
+| `//#enum,unknown,jsonschema=x`                     | Enum without flags: `unknown` and `jsonschema=x` are unknown flags |
+| `//#enums`                                         | No enum, `#enums` is no marker                     |
+| `// #enum`, `//#enum colors`                       | Error: invalid marker comment                      |
+| `//#enum` in the doc comment, or twice             | Error: invalid marker comment                      |
+| `//#enum,names`                                    | Error: `names` needs a style                       |
+| `//#enum,names=camel`                              | Error: unknown style                               |
+| `//#enum,names=snake,names=go`                     | Error: `names` is used more than once              |
+| `//#enum,text`                                     | Error: `text` needs `names=style`                  |
+| `//#enum,text=yes`                                 | Error: `text` has no value                         |
+| `//#enum,names=snake` of a string, float or bool enum | Error: only integer enums can have names           |
+
 ### JSON Schema Support
 
-Add `,jsonschema` to the `//#enum` comment. The marker must be written
-exactly as `//#enum` at the end of the type line, so `// #enum` is an error.
-Other words like `//#enums` and unknown flags are ignored, but an invalid
-`names` or `text` flag, like `names=camel`, is an error:
+Add `,jsonschema` to the `//#enum` comment:
 
 ```go
 type Color string //#enum,jsonschema
@@ -430,6 +463,10 @@ Rules:
   digit, or with the last letter of an acronym followed by a lower case
   letter, like `HTTP` and `Error` of `HTTPError`. Digits belong to the word
   before them, so `Error404` is one word. Underscores separate words.
+- Because a lower case letter after an acronym starts a word with the last
+  letter of the acronym, the plural `s` of an acronym splits it: `KindURLs`
+  is named `ur_ls` and `KindUserIDs` `user_i_ds` in the `snake` style. Use
+  the `go` style, or const names without such plurals, like `KindURLList`.
 - The null value has the empty name, so `Set("")` sets the null value, and
   `String()` returns `""` for it. Without a null value, `""` is no valid name.
 - Two values with the same name, like `PriorityHTTPError` and
@@ -460,17 +497,67 @@ json.Marshal(map[Priority]int{PriorityLow: 1})     // {"low":1}
 json.Unmarshal([]byte(`"low"`), &p)                // p == PriorityLow
 ```
 
-- **The JSON format changes.** JSON numbers are no longer accepted, so
-  existing JSON documents with numbers can't be read any more. Map keys of
-  the enum type are also written as names.
-- `MarshalText` returns an error for an invalid value, so `json.Marshal`
-  of a struct with an invalid value fails instead of writing a name that
-  can't be read back.
+- **The JSON format changes.** JSON numbers like `2` are no longer accepted,
+  so existing JSON documents with numbers can't be read any more. Map keys
+  of the enum type are also written as names.
+- If 0 is not a valid value, like the zero value of an enum that starts at
+  `iota + 1`, 0 is written as empty text. `UnmarshalText` reads empty text
+  as 0, or as the null value of a nullable enum, for which empty text is
+  the name of the null value, so an unset value is read back as null.
+  So structs and variables that were never set can be marshaled, and empty
+  fields of forms and URL queries are read as unset.
+- `MarshalText` returns an error for any other invalid value, so
+  `json.Marshal` of a struct with such a value fails instead of writing
+  something that can't be read back.
 - Nullable enums get a `MarshalJSON` and `UnmarshalJSON` that write the
   null value as JSON `null` and the other values as their names.
 - With `,jsonschema`, the schema has the type `string` and lists the names.
+  It doesn't list the empty text of an invalid 0, just like the schema of
+  an integer enum doesn't list an invalid 0, so JSON of an unset field
+  doesn't validate. Use `omitempty` for fields that can be unset.
 - `Scan` and `Value` of nullable enums still use the numbers, so the
   database keeps storing integers.
+
+#### What Each Variant Generates
+
+For an integer enum, like `type Priority int`:
+
+| `//#enum` comment          | `String()`                             | `Set`, `EnumNames` | `MarshalText`, `UnmarshalText` | JSON of a value     | `JSONSchema()` type     |
+| -------------------------- | -------------------------------------- | ------------------ | ------------------------------ | ------------------- | ----------------------- |
+| `//#enum`                  | Not generated, `fmt` prints the number | No                 | No                             | Number              | `number`                |
+| `//#enum,names=snake`      | The name                               | Yes                | No                             | Number              | `number`                |
+| `//#enum,names=snake,text` | The name                               | Yes                | Yes                            | Name as JSON string | `string` with the names |
+
+A nullable enum also gets a `MarshalJSON` and `UnmarshalJSON` for the
+JSON `null` of the null value. They write and read the other values as
+numbers, or as names with `text`. `Scan` and `Value` always use numbers.
+
+#### How Values Are Marshaled to JSON
+
+With the names `low` and `high` for 1 and 2, and an invalid value 7:
+
+| Variant                                | Valid value | Null value | Invalid 0 | Invalid 7 |
+| -------------------------------------- | ----------- | ---------- | --------- | --------- |
+| `//#enum` or `names=snake`             | `1`         | –          | `0`       | `7`       |
+| Nullable `//#enum` or `names=snake`    | `1`         | `null`     | `0`       | `7`       |
+| `names=snake,text`, 0 is a valid value | `"low"`     | –          | –         | Error     |
+| `names=snake,text`, 0 is invalid       | `"low"`     | –          | `""`      | Error     |
+| Nullable `names=snake,text`            | `"low"`     | `null`     | `""`      | Error     |
+
+#### How JSON Is Read Back
+
+| Variant                                | `"low"` | `""`       | `null`     | `1`   | `7`            | `"1"` |
+| -------------------------------------- | ------- | ---------- | ---------- | ----- | -------------- | ----- |
+| `//#enum` or `names=snake`             | Error   | Error      | Unchanged  | 1     | 7, not checked | Error |
+| Nullable `//#enum` or `names=snake`    | Error   | Error      | Null value | 1     | 7, not checked | Error |
+| `names=snake,text`, 0 is a valid value | 1       | Error      | Unchanged  | Error | Error          | Error |
+| `names=snake,text`, 0 is invalid       | 1       | 0          | Unchanged  | Error | Error          | Error |
+| Nullable `names=snake,text`            | 1       | Null value | Null value | Error | Error          | Error |
+
+"Invalid 0" is 0 of an enum whose values and null value are not 0, like
+an enum that starts at `iota + 1`. "Unchanged" means that `encoding/json`
+leaves the value as it was. Call `Validate()` after unmarshaling numbers
+to reject invalid values like 7.
 
 ### Hand-written Methods (`//#custom`)
 
@@ -592,6 +679,19 @@ go-enum -validate ./...
 
 ## Generated Methods Reference
 
+Which methods each kind of enum gets:
+
+| Method                                             | String       | Integer      | Integer `names` | Integer `names,text`       | Float, bool  |
+| -------------------------------------------------- | ------------ | ------------ | --------------- | -------------------------- | ------------ |
+| `Valid`, `Validate`, `ValidOr`, `Enums`, `EnumStrings` | Yes          | Yes          | Yes             | Yes                        | Yes          |
+| `String`                                           | Yes          | No           | Yes             | Yes                        | No           |
+| `EnumNames`, `Set`                                 | No           | No           | Yes             | Yes                        | No           |
+| `MarshalText`, `UnmarshalText`                     | No           | No           | No              | Yes                        | No           |
+| `ValidNotNull`, `ValidNotNullOr`, `IsNull`, `IsNotNull`, `SetNull` | Nullable     | Nullable     | Nullable        | Nullable                   | Nullable     |
+| `MarshalJSON`, `UnmarshalJSON`                     | Nullable     | Nullable     | Nullable        | Nullable, of the names     | Nullable     |
+| `Scan`, `Value`                                    | Nullable     | Nullable     | Nullable        | Nullable, of the numbers   | No           |
+| `JSONSchema`                                       | `jsonschema` | `jsonschema` | `jsonschema`    | `jsonschema`, of the names | `jsonschema` |
+
 ### For All Enums
 
 | Method                    | Description                                        |
@@ -615,8 +715,8 @@ go-enum -validate ./...
 | `String() string`               | Implements `fmt.Stringer`, returns the name, or `T(n)` for an invalid value |
 | `EnumNames() []string`          | Returns the names of all valid values in the order of `Enums()` |
 | `Set(name string) error`        | Sets the value with the name, implements `flag.Value` together with `String` |
-| `MarshalText() ([]byte, error)` | Only with `text`: `encoding.TextMarshaler`, returns the name |
-| `UnmarshalText([]byte) error`   | Only with `text`: `encoding.TextUnmarshaler`, sets the value with the name |
+| `MarshalText() ([]byte, error)` | Only with `text`: `encoding.TextMarshaler`, returns the name, or `""` for an invalid 0 |
+| `UnmarshalText([]byte) error`   | Only with `text`: `encoding.TextUnmarshaler`, sets the value with the name, or 0 for empty text if 0 is invalid |
 
 ### For Nullable Enums
 
