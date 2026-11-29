@@ -18,8 +18,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   together with `String` implements `flag.Value`.
 - `//#enum,names=style,text` also generates `MarshalText` and
   `UnmarshalText`, so `encoding/json` and other encoders use the names.
+  An invalid 0, like an unset field, is written as empty text, which
+  `UnmarshalText` reads back as 0, or as the null value of a nullable enum.
+  Other invalid values are an error of `MarshalText`.
   Nullable enums get a `MarshalJSON` and `UnmarshalJSON` for the names,
   and the JSON Schema lists the names.
+- The README has tables of every `//#enum` comment form, of what each
+  flag combination generates, and of how each variant is written to JSON
+  and read back.
+
+### Fixed
+
+- A comment after the `//#enum` marker works: `//#enum // colors` was an
+  invalid marker comment, and `//#enum,jsonschema // colors` silently
+  lost the `jsonschema` flag. Spaces around `,` and `=` of the flags are
+  allowed, and a marker in the comment, like a second `//#enum`, is an error.
 
 ### Upgrading
 
