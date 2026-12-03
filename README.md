@@ -2,10 +2,12 @@
 
 [![Go Reference](https://pkg.go.dev/badge/unger.software/go-enum.svg)](https://pkg.go.dev/unger.software/go-enum) [![Go Report Card](https://goreportcard.com/badge/unger.software/go-enum)](https://goreportcard.com/report/unger.software/go-enum) [![Go](https://github.com/ungerik/go-enum/actions/workflows/go.yml/badge.svg)](https://github.com/ungerik/go-enum/actions/workflows/go.yml) [![Go version](https://img.shields.io/github/go-mod/go-version/ungerik/go-enum)](https://github.com/ungerik/go-enum) [![license](https://img.shields.io/badge/license-MIT-red.svg?style=flat)](https://github.com/ungerik/go-enum/blob/main/LICENSE)
 
-Go code generator for type-safe enums with validation, JSON marshaling, and database support.
+> [!IMPORTANT]
+> **New import path: `unger.software/go-enum`** since v1.4.0.
+> Versions up to v1.3.0 are `github.com/ungerik/go-enum`. The code stays in this GitHub repository;
+> replace the old path in your imports and `go.mod`.
 
-The module path is `unger.software/go-enum` since v1.4.0; the code stays in this repository.
-Versions up to v1.3.0 are `github.com/ungerik/go-enum`.
+Go code generator for type-safe enums with validation, JSON marshaling, and database support.
 
 ## Features
 
