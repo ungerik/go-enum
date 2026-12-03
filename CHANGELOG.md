@@ -50,15 +50,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Install and import `unger.software/go-enum`: `go install unger.software/go-enum@v1.4.0`.
   For a `tool` directive, run `go get -tool github.com/ungerik/go-enum@none`,
-  which removes the old tool and its requirement, then
+  which removes the old tool and its requirement (its `cannot find module
+  providing package` line is expected), then
   `go get -tool unger.software/go-enum@v1.4.0`. Generated code does not
   change: it names no import path.
-- The old path fails from v1.4.0 on: `go install github.com/ungerik/go-enum@latest`
-  and `go get -u` report `module declares its path as: unger.software/go-enum
-  but was required as: github.com/ungerik/go-enum`. Switch to the new path.
+- The old path fails from v1.4.0 on: `go install github.com/ungerik/go-enum@latest`,
+  `go get github.com/ungerik/go-enum@latest`, `go get tool` (with or
+  without `-u`) and `//go:generate go run github.com/ungerik/go-enum@latest`
+  report an error containing `module declares its path as:
+  unger.software/go-enum`. In a module that imports the old path, `go get -u`
+  prints the same error but keeps v1.3.0. Switch to the new path.
 - The retraction also applies to the old path, because both paths read the
   same repository. With `github.com/ungerik/go-enum` v1.3.0 the go command
-  warns `retracted by module author: Moved to unger.software/go-enum` and
+  warns `retracted by module author: Moved to unger.software/go-enum; ...` and
   suggests `go get github.com/ungerik/go-enum@latest`, which fails as above.
   Partial versions like `@v1.3` no longer resolve. To stay on the old path,
   require the exact version `v1.3.0`.
