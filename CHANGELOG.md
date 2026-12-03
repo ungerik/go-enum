@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   github.com/ungerik/go-enum, and unger.software answers the go command's
   import path lookup with that repository. Versions up to v1.3.0 remain
   `github.com/ungerik/go-enum`.
+- `go.mod` retracts v1.0.0 to v1.3.0. The Go module proxy lists those tags
+  under `unger.software/go-enum` too, but they declare the old path and
+  cannot be loaded under the new one.
 - Dependencies: `golang.org/x/tools` v0.53.0, `golang.org/x/mod` v0.43.0,
   `golang.org/x/sync` v0.25.0 and `go.yaml.in/yaml/v3` v3.0.6.
 
@@ -53,6 +56,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The old path fails from v1.4.0 on: `go install github.com/ungerik/go-enum@latest`
   and `go get -u` report `module declares its path as: unger.software/go-enum
   but was required as: github.com/ungerik/go-enum`. Switch to the new path.
+- The retraction also applies to the old path, because both paths read the
+  same repository. With `github.com/ungerik/go-enum` v1.3.0 the go command
+  warns `retracted by module author: Moved to unger.software/go-enum` and
+  suggests `go get github.com/ungerik/go-enum@latest`, which fails as above.
+  Partial versions like `@v1.3` no longer resolve. To stay on the old path,
+  require the exact version `v1.3.0`.
 - Without the new flags nothing changes. With `names`, a hand-written or
   stringer-generated `String` method of the enum must be marked `//#custom`
   or deleted. With `text`, JSON numbers of the enum are no longer accepted.
