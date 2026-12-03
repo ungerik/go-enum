@@ -4,10 +4,11 @@
 
 > [!IMPORTANT]
 > **New import path: `unger.software/go-enum`** since v1.4.0.
-> Versions up to v1.3.0 are `github.com/ungerik/go-enum`. The code stays in this GitHub repository;
-> replace the old path in your imports and `go.mod`. The error
-> `module declares its path as: unger.software/go-enum but was required as: github.com/ungerik/go-enum`
-> means a command still uses the old path.
+> Versions up to v1.3.0 are `github.com/ungerik/go-enum`. The code stays in this GitHub repository.
+> To switch, replace the old path in your imports and require v1.4.0 or later of the new one:
+> `go get unger.software/go-enum@v1.4.0`, or for a `tool` directive `go get -tool github.com/ungerik/go-enum@none`, then `go get -tool unger.software/go-enum@v1.4.0`.
+> An error containing `module declares its path as: unger.software/go-enum` means a command still uses the old path;
+> one containing `module declares its path as: github.com/ungerik/go-enum` means the new path is still required at v1.3.0 or earlier.
 
 Go code generator for type-safe enums with validation, JSON marshaling, and database support.
 
