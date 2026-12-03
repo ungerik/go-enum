@@ -9,13 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [v1.4.0] - 2026-12-03
 
-### Changed
-
-- The module path is `unger.software/go-enum`. The code stays at
-  github.com/ungerik/go-enum, and unger.software answers the go command's
-  import path lookup with that repository. Versions up to v1.3.0 remain
-  `github.com/ungerik/go-enum`.
-
 ### Added
 
 - `//#enum,names=style` gives the values of integer enums names derived
@@ -34,6 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   flag combination generates, and of how each variant is written to JSON
   and read back.
 
+### Changed
+
+- The module path is `unger.software/go-enum`. The code stays at
+  github.com/ungerik/go-enum, and unger.software answers the go command's
+  import path lookup with that repository. Versions up to v1.3.0 remain
+  `github.com/ungerik/go-enum`.
+- Dependencies: `golang.org/x/tools` v0.53.0, `golang.org/x/mod` v0.43.0,
+  `golang.org/x/sync` v0.25.0 and `go.yaml.in/yaml/v3` v3.0.6.
+
 ### Fixed
 
 - A comment after the `//#enum` marker works: `//#enum // colors` was an
@@ -43,10 +45,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrading
 
-- Install and import `unger.software/go-enum`: `go install unger.software/go-enum@v1.4.0`,
-  or `go get -tool unger.software/go-enum@v1.4.0` for a `tool` directive, after
-  removing the one for `github.com/ungerik/go-enum`. Generated code does not
+- Install and import `unger.software/go-enum`: `go install unger.software/go-enum@v1.4.0`.
+  For a `tool` directive, run `go get -tool github.com/ungerik/go-enum@none`,
+  which removes the old tool and its requirement, then
+  `go get -tool unger.software/go-enum@v1.4.0`. Generated code does not
   change: it names no import path.
+- The old path fails from v1.4.0 on: `go install github.com/ungerik/go-enum@latest`
+  and `go get -u` report `module declares its path as: unger.software/go-enum
+  but was required as: github.com/ungerik/go-enum`. Switch to the new path.
 - Without the new flags nothing changes. With `names`, a hand-written or
   stringer-generated `String` method of the enum must be marked `//#custom`
   or deleted. With `text`, JSON numbers of the enum are no longer accepted.
