@@ -12,3 +12,6 @@ require (
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 )
+
+// Up to v1.3.0 the module path was github.com/ungerik/go-enum.
+retract [v1.0.0, v1.3.0]
