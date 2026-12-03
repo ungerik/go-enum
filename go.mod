@@ -1,4 +1,4 @@
-module github.com/ungerik/go-enum
+module unger.software/go-enum
 
 go 1.26.0
 

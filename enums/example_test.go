@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ungerik/go-enum/enums"
+	"unger.software/go-enum/enums"
 )
 
 // writePackage writes the source of status.go to a new

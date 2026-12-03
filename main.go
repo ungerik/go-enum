@@ -113,7 +113,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/ungerik/go-enum/enums"
+	"unger.software/go-enum/enums"
 )
 
 var (

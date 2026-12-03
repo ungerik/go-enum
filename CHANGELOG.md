@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [v1.4.0] - 2026-11-29
+## [v1.4.0] - 2026-12-03
+
+### Changed
+
+- The module path is `unger.software/go-enum`. The code stays at
+  github.com/ungerik/go-enum, and unger.software answers the go command's
+  import path lookup with that repository. Versions up to v1.3.0 remain
+  `github.com/ungerik/go-enum`.
 
 ### Added
 
@@ -36,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrading
 
+- Install and import `unger.software/go-enum`: `go install unger.software/go-enum@v1.4.0`,
+  or `go get -tool unger.software/go-enum@v1.4.0` for a `tool` directive, after
+  removing the one for `github.com/ungerik/go-enum`. Generated code does not
+  change: it names no import path.
 - Without the new flags nothing changes. With `names`, a hand-written or
   stringer-generated `String` method of the enum must be marked `//#custom`
   or deleted. With `text`, JSON numbers of the enum are no longer accepted.
